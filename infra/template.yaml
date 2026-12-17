@@ -1,0 +1,213 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: >
+  Andaaz Se - turns a home cook's Hindi cooking video into a recipe a first-timer can follow.
+  Upload -> S3 -> EventBridge -> Step Functions (ffmpeg, Transcribe, Bedrock + Strands agents) -> DynamoDB.
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: global.anthropic.claude-sonnet-4-5-20250929-v1:0
+    Description: Bedrock model or inference-profile id (must support images and tool use).
+  BedrockRegion:
+    Type: String
+    Default: ""
+    Description: Region to call Bedrock in. Empty means the stack's region.
+
+Conditions:
+  UseStackRegionForBedrock: !Equals [!Ref BedrockRegion, ""]
+
+Globals:
+  Function:
+    Runtime: python3.13
+    Architectures: [x86_64]
+    CodeUri: ../backend/src/
+    MemorySize: 1024
+    Timeout: 60
+    Environment:
+      Variables:
+        MEDIA_BUCKET: !Ref MediaBucket
+        JOBS_TABLE: !Ref JobsTable
+        BEDROCK_MODEL_ID: !Ref BedrockModelId
+        BEDROCK_REGION: !If [UseStackRegionForBedrock, !Ref AWS::Region, !Ref BedrockRegion]
+
+Resources:
+  # ------------------------------------------------------------------ storage
+  MediaBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      NotificationConfiguration:
+        EventBridgeConfiguration:
+          EventBridgeEnabled: true
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: ["*"]
+            AllowedMethods: [GET, HEAD, POST, PUT]
+            AllowedHeaders: ["*"]
+            MaxAge: 3000
+
+  JobsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: jobId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: jobId
+          KeyType: HASH
+
+  # ------------------------------------------------------------------ HTTP API
+  HttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins: ["*"]
+        AllowMethods: [GET, POST, PUT, OPTIONS]
+        AllowHeaders: [content-type]
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+
+  ApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.api_handler
+      MemorySize: 512
+      Timeout: 29
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+      Events:
+        CreateJob:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /jobs, Method: POST }
+        ListJobs:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /jobs, Method: GET }
+        GetJob:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /jobs/{jobId}, Method: GET }
+        AnswerCue:
+          Type: HttpApi
+          Properties: { ApiId: !Ref HttpApi, Path: /jobs/{jobId}/cues/{cueId}, Method: PUT }
+
+  # ------------------------------------------------------------------ pipeline stages
+  StartFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.start_handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+
+  PrepareFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.prepare_handler
+      MemorySize: 3008
+      Timeout: 900
+      EphemeralStorage: { Size: 4096 }
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+
+  StructureFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.structure_handler
+      MemorySize: 512
+      Timeout: 600
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource: "*"
+
+  ResolveCueFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.resolve_handler
+      MemorySize: 1536
+      Timeout: 600
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+        - Statement:
+            - Effect: Allow
+              Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+              Resource: "*"
+
+  AssembleFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.assemble_handler
+      MemorySize: 512
+      Policies:
+        - S3CrudPolicy: { BucketName: !Ref MediaBucket }
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+
+  MarkFailedFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.failed_handler
+      Policies:
+        - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
+
+  # ------------------------------------------------------------------ orchestration
+  PipelineStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: !Sub "${AWS::StackName}-pipeline"
+      Type: STANDARD
+      DefinitionUri: statemachine/pipeline.asl.json
+      DefinitionSubstitutions:
+        StartFunctionArn: !GetAtt StartFunction.Arn
+        PrepareFunctionArn: !GetAtt PrepareFunction.Arn
+        StructureFunctionArn: !GetAtt StructureFunction.Arn
+        ResolveCueFunctionArn: !GetAtt ResolveCueFunction.Arn
+        AssembleFunctionArn: !GetAtt AssembleFunction.Arn
+        MarkFailedFunctionArn: !GetAtt MarkFailedFunction.Arn
+        MediaBucket: !Ref MediaBucket
+      Policies:
+        - LambdaInvokePolicy: { FunctionName: !Ref StartFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref PrepareFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref StructureFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref ResolveCueFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref AssembleFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref MarkFailedFunction }
+        - Statement:
+            - Effect: Allow
+              Action: [transcribe:StartTranscriptionJob, transcribe:GetTranscriptionJob]
+              Resource: "*"
+            - Effect: Allow
+              Action: [s3:GetObject, s3:PutObject]
+              Resource: !Sub "${MediaBucket.Arn}/work/*"
+      Events:
+        VideoUploaded:
+          Type: EventBridgeRule
+          Properties:
+            Pattern:
+              source: [aws.s3]
+              detail-type: [Object Created]
+              detail:
+                bucket:
+                  name: [!Ref MediaBucket]
+                object:
+                  key: [{ prefix: uploads/ }]
+
+Outputs:
+  ApiUrl:
+    Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  MediaBucketName:
+    Value: !Ref MediaBucket
+  JobsTableName:
+    Value: !Ref JobsTable
+  StateMachineArn:
+    Value: !Ref PipelineStateMachine

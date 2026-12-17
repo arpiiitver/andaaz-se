@@ -1,0 +1,3 @@
+boto3>=1.40
+strands-agents>=1.70
+imageio-ffmpeg>=0.6

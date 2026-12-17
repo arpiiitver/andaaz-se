@@ -1,0 +1,122 @@
+{
+  "Comment": "Andaaz Se: cooking video -> first-timer recipe",
+  "StartAt": "Start",
+  "States": {
+    "Start": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${StartFunctionArn}", "Payload.$": "$" },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Next": "Prepare video"
+    },
+    "Prepare video": {
+      "Comment": "ffmpeg: extract audio for Transcribe and sample a frame every 2 seconds",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${PrepareFunctionArn}", "Payload.$": "$" },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Transcribe speech"
+    },
+    "Transcribe speech": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:transcribe:startTranscriptionJob",
+      "Parameters": {
+        "TranscriptionJobName.$": "$.transcribeJobName",
+        "LanguageCode.$": "$.language",
+        "MediaFormat": "flac",
+        "Media": { "MediaFileUri.$": "$.audioUri" },
+        "OutputBucketName": "${MediaBucket}",
+        "OutputKey.$": "$.transcriptKey"
+      },
+      "ResultPath": null,
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Wait for transcript"
+    },
+    "Wait for transcript": { "Type": "Wait", "Seconds": 10, "Next": "Check transcript" },
+    "Check transcript": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:transcribe:getTranscriptionJob",
+      "Parameters": { "TranscriptionJobName.$": "$.transcribeJobName" },
+      "ResultSelector": { "status.$": "$.TranscriptionJob.TranscriptionJobStatus" },
+      "ResultPath": "$.transcribe",
+      "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 3, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Transcript ready?"
+    },
+    "Transcript ready?": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.transcribe.status", "StringEquals": "COMPLETED", "Next": "Understand recipe" },
+        { "Variable": "$.transcribe.status", "StringEquals": "FAILED", "Next": "Transcription failed" }
+      ],
+      "Default": "Wait for transcript"
+    },
+    "Transcription failed": {
+      "Type": "Pass",
+      "Parameters": {
+        "jobId.$": "$.jobId",
+        "error": { "Error": "TranscriptionFailed", "Cause": "Amazon Transcribe could not process the audio." }
+      },
+      "Next": "Mark failed"
+    },
+    "Understand recipe": {
+      "Comment": "Bedrock: transcript -> steps, ingredients and the vague 'andaaz' cues",
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${StructureFunctionArn}", "Payload.$": "$" },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Resolve each cue"
+    },
+    "Resolve each cue": {
+      "Comment": "One Strands agent per cue, watching the video in parallel",
+      "Type": "Map",
+      "ItemsPath": "$.cues",
+      "MaxConcurrency": 4,
+      "ItemProcessor": {
+        "ProcessorConfig": { "Mode": "INLINE" },
+        "StartAt": "Watch and resolve cue",
+        "States": {
+          "Watch and resolve cue": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "${ResolveCueFunctionArn}", "Payload.$": "$" },
+            "ResultSelector": { "result.$": "$.Payload" },
+            "OutputPath": "$.result",
+            "Retry": [{ "ErrorEquals": ["States.ALL"], "IntervalSeconds": 5, "MaxAttempts": 2, "BackoffRate": 2 }],
+            "End": true
+          }
+        }
+      },
+      "ResultPath": null,
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Assemble recipe"
+    },
+    "Assemble recipe": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${AssembleFunctionArn}", "Payload.$": "$" },
+      "ResultSelector": { "result.$": "$.Payload" },
+      "OutputPath": "$.result",
+      "Retry": [{ "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "Mark failed" }],
+      "Next": "Done"
+    },
+    "Done": { "Type": "Succeed" },
+    "Mark failed": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": { "FunctionName": "${MarkFailedFunctionArn}", "Payload.$": "$" },
+      "ResultPath": null,
+      "Next": "Failed"
+    },
+    "Failed": { "Type": "Fail", "Error": "PipelineFailed" }
+  }
+}

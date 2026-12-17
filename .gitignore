@@ -1,0 +1,34 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# SAM
+infra/.aws-sam/
+.aws-sam/
+
+# Videos and pipeline output stay local / in S3, never in git
+samples/*
+!samples/CREDITS.md
+!samples/README.md
+out/
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.m4v
+*.flac
+
+# Frontend
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
