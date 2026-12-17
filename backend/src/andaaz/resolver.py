@@ -7,8 +7,6 @@ raise an "Ask Dadi" question instead of guessing.
 
 from __future__ import annotations
 
-from typing import Callable
-
 from strands import Agent, tool
 from strands.models import BedrockModel
 
@@ -43,7 +41,6 @@ def resolve_cue(
     recipe: dict,
     segments: list[dict],
     frames: FrameStore,
-    exact_frame: Callable[[float], bytes],
 ) -> dict:
     """Returns {"answer", "detail", "confidence", "evidence_t", "reasoning", "ask_dadi_question"}."""
     looks = {"n": 0}
@@ -80,15 +77,15 @@ def resolve_cue(
 
     @tool
     def get_exact_frame(t_s: float) -> dict:
-        """See one sharper frame at an exact moment, to examine an amount, colour or texture closely.
+        """See the single frame at one exact moment (to the second), to examine an amount, colour or texture.
 
         Args:
             t_s: The moment, in seconds.
         """
         if msg := budget_ok():
             return {"status": "error", "content": [{"text": msg}]}
-        t = max(0.0, min(float(t_s), frames.duration - 0.1))
-        return images_result([(t, exact_frame(t))])
+        f = frames.nearest(float(t_s))
+        return images_result([(f["t"], frames.image_bytes(f))])
 
     @tool
     def read_transcript(start_s: float, end_s: float) -> str:

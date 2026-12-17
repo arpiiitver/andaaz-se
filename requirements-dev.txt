@@ -1,0 +1,5 @@
+# Local development: everything the Lambdas use, plus test tools
+-r backend/layers/agents/requirements.txt
+-r backend/layers/ffmpeg/requirements.txt
+boto3>=1.40
+pytest>=8

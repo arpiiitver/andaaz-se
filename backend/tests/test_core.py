@@ -60,9 +60,9 @@ def test_prepare_extracts_audio_and_frames(tmp_path, synthetic_video):
     ws = LocalWorkspace(tmp_path / "ws")
     meta = pipeline.prepare(ws, str(synthetic_video))
     assert 8.5 < meta["duration"] < 9.5
-    assert meta["frame_count"] in (4, 5)
+    assert meta["frame_count"] in (9, 10)
     manifest = get_json(ws, "frames.json")
-    assert manifest["frames"][1]["t"] == 2.0
+    assert manifest["frames"][1]["t"] == 1.0
     assert ws.exists("audio.flac") and ws.exists("frames/" + manifest["frames"][0]["file"])
 
 

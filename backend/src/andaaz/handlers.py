@@ -9,7 +9,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from . import config, jobs, media, pipeline
+from . import config, jobs, pipeline
 from .workspace import get_json, job_workspace, put_json, s3
 
 logging.getLogger().setLevel(logging.INFO)
@@ -23,11 +23,6 @@ UPLOAD_KEY = re.compile(r"^uploads/(?P<job>[a-f0-9]{12})/video\.(?P<ext>\w+)$")
 def presign_get(key: str, expires: int = 3600) -> str:
     return s3().generate_presigned_url("get_object", Params={"Bucket": config.MEDIA_BUCKET, "Key": key},
                                        ExpiresIn=expires)
-
-
-def _exact_frame_fn(video_key: str):
-    url = presign_get(video_key, 3600)
-    return lambda t: media.frame_at(url, t, config.EVIDENCE_WIDTH)
 
 
 # ---------------------------------------------------------------- Step Functions stages
@@ -78,7 +73,7 @@ def structure_handler(event, _ctx):
 
 def resolve_handler(event, _ctx):
     job_id, cue_id = event["jobId"], event["cueId"]
-    res = pipeline.resolve(job_workspace(job_id), cue_id, _exact_frame_fn(event["videoKey"]))
+    res = pipeline.resolve(job_workspace(job_id), cue_id)
     jobs.increment(job_id, "resolvedCount")
     return {"cueId": cue_id, "confidence": res.get("confidence")}
 

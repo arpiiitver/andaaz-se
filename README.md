@@ -57,7 +57,7 @@ Prerequisites: Python 3.13, Node 20+, Docker, AWS CLI, AWS SAM CLI, Bedrock acce
 cd infra && sam build && sam deploy
 
 # run the pipeline locally on one video (uses real Transcribe + Bedrock)
-python -m venv .venv && .venv/Scripts/pip install -r backend/src/requirements.txt
+python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python scripts/run_local.py samples/04-short.mp4 --bucket <MediaBucketName>
 
 # tests

@@ -9,10 +9,9 @@ BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID", "global.anthropic.claude-s
 MEDIA_BUCKET = os.environ.get("MEDIA_BUCKET", "")
 JOBS_TABLE = os.environ.get("JOBS_TABLE", "")
 
-# One sampled frame every N seconds. The cue agent can still grab exact frames on demand.
-FRAME_INTERVAL_S = float(os.environ.get("FRAME_INTERVAL_S", "2"))
-FRAME_WIDTH = int(os.environ.get("FRAME_WIDTH", "512"))
-EVIDENCE_WIDTH = int(os.environ.get("EVIDENCE_WIDTH", "768"))
+# One sampled frame every N seconds; these are also the evidence images shown in the app.
+FRAME_INTERVAL_S = float(os.environ.get("FRAME_INTERVAL_S", "1"))
+FRAME_WIDTH = int(os.environ.get("FRAME_WIDTH", "640"))
 
 MAX_VIDEO_SECONDS = int(os.environ.get("MAX_VIDEO_SECONDS", "1500"))  # 25 min
 MAX_CUES = int(os.environ.get("MAX_CUES", "12"))

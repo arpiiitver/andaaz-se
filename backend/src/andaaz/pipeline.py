@@ -1,10 +1,13 @@
 """The pipeline stages, independent of where they run (Lambda + S3, or locally + a folder).
 
-prepare   video -> audio.flac, frames/*.jpg, frames.json
+prepare   video -> audio.flac, frames/*.jpg (1 per second), frames.json
 (transcribe: Amazon Transcribe writes transcript_raw.json; done by Step Functions or scripts/run_local.py)
 structure transcript_raw.json -> transcript.json, structure.json
-resolve   one cue -> cues/<id>.json + evidence/<id>_<k>.jpg
+resolve   one cue -> cues/<id>.json (evidence points at frames/*.jpg)
 assemble  everything -> recipe.json
+
+Heavy dependencies are imported inside the stage that needs them, so each Lambda only ships what it uses:
+ffmpeg for prepare, Strands for resolve.
 """
 
 from __future__ import annotations
@@ -13,12 +16,9 @@ import logging
 import tempfile
 import time
 from pathlib import Path
-from typing import Callable
 
-from . import config, media
+from . import config
 from .frames import FrameStore
-from .resolver import resolve_cue
-from .structurer import structure_recipe
 from .transcript import parse_transcribe
 from .workspace import Workspace, get_json, put_json
 
@@ -30,6 +30,8 @@ class VideoTooLong(ValueError):
 
 
 def prepare(ws: Workspace, video_src: str) -> dict:
+    from . import media
+
     duration = media.probe_duration(video_src)
     if duration > config.MAX_VIDEO_SECONDS:
         raise VideoTooLong(f"Video is {duration / 60:.0f} min; the limit is {config.MAX_VIDEO_SECONDS / 60:.0f} min")
@@ -56,20 +58,24 @@ def structure(ws: Workspace) -> dict:
     put_json(ws, "transcript.json", parsed)
     if not parsed["segments"]:
         raise ValueError("No speech was recognised in this video")
+    from .structurer import structure_recipe
+
     duration = get_json(ws, "frames.json")["duration"]
     recipe = structure_recipe(parsed["segments"], duration)
     put_json(ws, "structure.json", recipe)
     return recipe
 
 
-def resolve(ws: Workspace, cue_id: str, exact_frame: Callable[[float], bytes]) -> dict:
+def resolve(ws: Workspace, cue_id: str) -> dict:
+    from .resolver import resolve_cue
+
     recipe = get_json(ws, "structure.json")
     cue = next(c for c in recipe["cues"] if c["id"] == cue_id)
     segments = get_json(ws, "transcript.json")["segments"]
     frames = FrameStore(ws, get_json(ws, "frames.json"))
     started = time.time()
     try:
-        res = resolve_cue(cue, recipe, segments, frames, exact_frame)
+        res = resolve_cue(cue, recipe, segments, frames)
     except Exception as exc:  # one bad cue must not sink the recipe
         log.exception("Cue %s failed", cue_id)
         res = {"answer": "", "detail": "", "confidence": "low", "evidence_t": [cue["t_s"]],
@@ -77,14 +83,12 @@ def resolve(ws: Workspace, cue_id: str, exact_frame: Callable[[float], bytes]) -
                "ask_dadi_question": cue["question"], "error": str(exc)[:300]}
     res["seconds"] = round(time.time() - started, 1)
 
-    evidence = []
-    for k, t in enumerate(res.get("evidence_t") or [cue["t_s"]]):
-        key = f"evidence/{cue_id}_{k}.jpg"
-        try:
-            ws.put_bytes(key, exact_frame(t), "image/jpeg")
-        except Exception:
-            ws.put_bytes(key, frames.image_bytes(frames.nearest(t)), "image/jpeg")
-        evidence.append({"t": round(t, 2), "key": key})
+    evidence, seen = [], set()
+    for t in res.get("evidence_t") or [cue["t_s"]]:
+        frame = frames.nearest(t)
+        if frame["file"] not in seen:
+            seen.add(frame["file"])
+            evidence.append({"t": frame["t"], "key": f"frames/{frame['file']}"})
     res["evidence"] = evidence
     res["cue_id"] = cue_id
     put_json(ws, f"cues/{cue_id}.json", res)

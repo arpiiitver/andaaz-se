@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import boto3
+from botocore.config import Config
 
 from . import config
 
@@ -54,7 +55,14 @@ _s3 = None
 def s3():
     global _s3
     if _s3 is None:
-        _s3 = boto3.client("s3", region_name=config.REGION)
+        # Regional endpoint + SigV4, so presigned URLs point at the bucket's own region. The global endpoint
+        # redirects new buckets, which breaks browser uploads.
+        _s3 = boto3.client(
+            "s3",
+            region_name=config.REGION,
+            endpoint_url=f"https://s3.{config.REGION}.amazonaws.com",
+            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+        )
     return _s3
 
 

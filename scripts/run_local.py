@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "backend" / "src"))
 
 import boto3  # noqa: E402
 
-from andaaz import config, media, pipeline  # noqa: E402
+from andaaz import config, pipeline  # noqa: E402
 from andaaz.workspace import LocalWorkspace, get_json  # noqa: E402
 
 STAGES = ["prepare", "transcribe", "structure", "cues", "assemble"]
@@ -87,13 +87,12 @@ def main() -> None:
               f"({time.time() - t:.0f}s)")
 
     recipe = get_json(ws, "structure.json")
-    exact = lambda t: media.frame_at(str(video), t, config.EVIDENCE_WIDTH)  # noqa: E731
     for cue in recipe["cues"]:
         if args.only and cue["id"] not in args.only:
             continue
         if need("cues", f"cues/{cue['id']}.json"):
             print(f"[cue {cue['id']}] {cue['quote_original']!r} - {cue['question']}")
-            res = pipeline.resolve(ws, cue["id"], exact)
+            res = pipeline.resolve(ws, cue["id"])
             print(f"  -> {res.get('answer')!r} [{res.get('confidence')}] "
                   f"looks={res.get('looks_used')} {res['seconds']}s")
             if res.get("ask_dadi_question"):

@@ -92,10 +92,34 @@ Resources:
           Properties: { ApiId: !Ref HttpApi, Path: /jobs, Method: GET }
         GetJob:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Path: /jobs/{jobId}, Method: GET }
+          Properties: { ApiId: !Ref HttpApi, Path: "/jobs/{jobId}", Method: GET }
         AnswerCue:
           Type: HttpApi
-          Properties: { ApiId: !Ref HttpApi, Path: /jobs/{jobId}/cues/{cueId}, Method: PUT }
+          Properties: { ApiId: !Ref HttpApi, Path: "/jobs/{jobId}/cues/{cueId}", Method: PUT }
+
+  # ------------------------------------------------------------------ dependency layers
+  # Function code is just our package; heavy dependencies live in layers so each function ships only what it needs.
+  FfmpegLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      Description: ffmpeg binary via imageio-ffmpeg
+      ContentUri: ../backend/layers/ffmpeg/
+      CompatibleRuntimes: [python3.13]
+      CompatibleArchitectures: [x86_64]
+    Metadata:
+      BuildMethod: python3.13
+      BuildArchitecture: x86_64
+
+  AgentsLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      Description: Strands Agents SDK
+      ContentUri: ../backend/layers/agents/
+      CompatibleRuntimes: [python3.13]
+      CompatibleArchitectures: [x86_64]
+    Metadata:
+      BuildMethod: python3.13
+      BuildArchitecture: x86_64
 
   # ------------------------------------------------------------------ pipeline stages
   StartFunction:
@@ -112,6 +136,7 @@ Resources:
       MemorySize: 3008
       Timeout: 900
       EphemeralStorage: { Size: 4096 }
+      Layers: [!Ref FfmpegLayer]
       Policies:
         - S3CrudPolicy: { BucketName: !Ref MediaBucket }
         - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
@@ -134,8 +159,9 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Handler: andaaz.handlers.resolve_handler
-      MemorySize: 1536
+      MemorySize: 1024
       Timeout: 600
+      Layers: [!Ref AgentsLayer]
       Policies:
         - S3CrudPolicy: { BucketName: !Ref MediaBucket }
         - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
