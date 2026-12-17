@@ -7,7 +7,7 @@ Description: >
 Parameters:
   BedrockModelId:
     Type: String
-    Default: global.anthropic.claude-sonnet-4-5-20250929-v1:0
+    Default: global.anthropic.claude-sonnet-5-5
     Description: Bedrock model or inference-profile id (must support images and tool use).
   BedrockRegion:
     Type: String
