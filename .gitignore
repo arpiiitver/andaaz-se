@@ -35,3 +35,4 @@ Thumbs.db
 
 # Local-only demo media (from non-redistributable sample videos)
 frontend/public/demo/
+*.tsbuildinfo
