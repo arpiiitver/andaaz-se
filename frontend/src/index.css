@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #fbf6ee;
+  --color-paper: #fffdf9;
+  --color-ink: #2b1d14;
+  --color-muted: #7a6656;
+  --color-line: #eadfcf;
+  --color-carrot: #e8730c;
+  --color-carrot-deep: #b4490a;
+  --color-carrot-soft: #fdeedd;
+  --color-leaf: #3f7d4e;
+  --color-leaf-soft: #e6f1e7;
+  --color-haldi: #b7800a;
+  --color-haldi-soft: #fff3d6;
+
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-hindi: "Tiro Devanagari Hindi", "Noto Serif Devanagari", serif;
+
+  --shadow-card: 0 1px 2px rgb(43 29 20 / 0.04), 0 4px 16px rgb(43 29 20 / 0.06);
+}
+
+html {
+  background: var(--color-cream);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+::selection {
+  background: var(--color-carrot-soft);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-carrot);
+  outline-offset: 2px;
+}
+
+button {
+  cursor: pointer;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+.pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot { animation: none; }
+  * { transition-duration: 0ms !important; }
+}
