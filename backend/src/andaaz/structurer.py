@@ -98,7 +98,7 @@ def structure_recipe(segments: list[dict], duration_s: float) -> dict:
         tool_name="save_recipe",
         tool_description="Save the structured recipe extracted from the transcript.",
         schema=SCHEMA,
-        max_tokens=12000,
+        max_tokens=config.STRUCTURE_MAX_TOKENS,
     )
     return _clean(out, duration_s)
 

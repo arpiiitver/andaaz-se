@@ -7,7 +7,7 @@ Description: >
 Parameters:
   BedrockModelId:
     Type: String
-    Default: global.anthropic.claude-sonnet-5-5
+    Default: global.amazon.nova-2-lite-v1:0
     Description: Bedrock model or inference-profile id (must support images and tool use).
   BedrockRegion:
     Type: String

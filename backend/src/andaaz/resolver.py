@@ -43,19 +43,25 @@ def resolve_cue(
     frames: FrameStore,
 ) -> dict:
     """Returns {"answer", "detail", "confidence", "evidence_t", "reasoning", "ask_dadi_question"}."""
-    looks = {"n": 0}
+    looks = {"n": 0, "images": 0}
     result: dict = {}
 
     def budget_ok() -> str | None:
         looks["n"] += 1
-        if looks["n"] > config.MAX_LOOKS_PER_CUE:
+        if looks["n"] > config.MAX_LOOKS_PER_CUE or looks["images"] >= config.MAX_IMAGES_PER_CUE:
             return "Looking budget used up. Call submit_answer now with what you have."
         return None
 
+    def images_left() -> int:
+        return config.MAX_IMAGES_PER_CUE - looks["images"]
+
     def images_result(items: list[tuple[float, bytes]], note: str = "") -> dict:
         content: list[dict] = []
+        looks["images"] += len(items)
         if note:
             content.append({"text": note})
+        if images_left() <= 0:
+            content.append({"text": "That was your last look. Call submit_answer next."})
         for t, data in items:
             content.append({"text": f"Frame at {fmt_time(t)} ({t:.0f}s):"})
             content.append({"image": {"format": "jpeg", "source": {"bytes": data}}})
@@ -72,7 +78,7 @@ def resolve_cue(
         """
         if msg := budget_ok():
             return {"status": "error", "content": [{"text": msg}]}
-        picked = frames.between(start_s, end_s, max(1, min(int(count), 8)))
+        picked = frames.between(start_s, end_s, max(1, min(int(count), 8, images_left())))
         return images_result([(f["t"], frames.image_bytes(f)) for f in picked])
 
     @tool
@@ -140,7 +146,7 @@ def resolve_cue(
 
     agent = Agent(
         model=BedrockModel(model_id=config.BEDROCK_MODEL_ID, region_name=config.BEDROCK_REGION,
-                           temperature=0.2, max_tokens=4000),
+                           temperature=0, max_tokens=4000),
         system_prompt=SYSTEM.format(looks=config.MAX_LOOKS_PER_CUE),
         tools=[look_at_video, get_exact_frame, read_transcript, submit_answer],
         callback_handler=None,
