@@ -37,7 +37,7 @@ createRoot(document.getElementById("root")!).render(
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/jobs/:jobId" element={<JobPage />} />
-          <Route path="/demo" element={<DemoPage />} />
+          {import.meta.env.DEV && <Route path="/demo" element={<DemoPage />} />}
         </Routes>
       </Shell>
     </BrowserRouter>

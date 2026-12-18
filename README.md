@@ -60,6 +60,10 @@ cd infra && sam build && sam deploy
 python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt
 .venv/Scripts/python scripts/run_local.py samples/04-short.mp4 --bucket <MediaBucketName>
 
+# web app: local dev (set VITE_API_URL in frontend/.env.local), then publish to Amplify Hosting
+cd frontend && npm install && npm run dev
+.venv/Scripts/python scripts/deploy_frontend.py
+
 # tests
 .venv/Scripts/python -m pytest backend/tests
 ```
