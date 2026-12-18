@@ -31,7 +31,7 @@ React app (Amplify) ◄── API Gateway + Lambda
 | AWS Step Functions | Orchestrates the pipeline; resolves cues in parallel (Map state) |
 | AWS Lambda | API and every pipeline stage |
 | Amazon Transcribe | Hindi speech to text with word timestamps |
-| Amazon Bedrock | Claude reads the transcript and looks at video frames |
+| Amazon Bedrock | Amazon Nova 2 Lite reads the transcript and looks at video frames |
 | Strands Agents | The cue-resolver agent and its video-watching tools |
 | Amazon DynamoDB | Job status and progress |
 | API Gateway (HTTP API) | Backend API for the web app |
@@ -50,7 +50,7 @@ samples/CREDITS.md    credits for the sample videos (videos themselves are not c
 
 ## Running it
 
-Prerequisites: Python 3.13, Node 20+, Docker, AWS CLI, AWS SAM CLI, Bedrock access to an Anthropic Claude model.
+Prerequisites: Python 3.13, Node 20+, Docker, AWS CLI, AWS SAM CLI, Bedrock access to Amazon Nova 2 Lite (`global.amazon.nova-2-lite-v1:0`).
 
 ```bash
 # deploy the backend
