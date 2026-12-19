@@ -1,6 +1,7 @@
 """Run the whole pipeline on one local video, for fast prompt iteration without deploying.
 
-Uses real Amazon Transcribe (needs an S3 bucket for the audio) and real Bedrock. Every stage is cached in
+Uses real Amazon Transcribe (needs an S3 bucket for the audio) and real Bedrock. Set LLM_PROVIDER=gemini and
+TRANSCRIBER=gemini to use the Gemini fallback instead (key from GEMINI_API_KEY or SSM). Every stage is cached in
 out/<name>/, so re-running only redoes what you ask for.
 
     python scripts/run_local.py samples/04-short.mp4 --bucket <MediaBucketName>
@@ -65,7 +66,8 @@ def main() -> None:
     ws = LocalWorkspace(ROOT / "out" / name)
     redo_from = STAGES.index(args.redo) if args.redo else len(STAGES)
     need = lambda stage, key: STAGES.index(stage) >= redo_from or not ws.exists(key)  # noqa: E731
-    print(f"Model: {config.BEDROCK_MODEL_ID} ({config.BEDROCK_REGION})  ->  out/{name}/")
+    model = config.GEMINI_MODEL_ID if config.LLM_PROVIDER == "gemini" else f"{config.BEDROCK_MODEL_ID} ({config.BEDROCK_REGION})"
+    print(f"Model: {model}, transcriber: {config.TRANSCRIBER}  ->  out/{name}/")
 
     if need("prepare", "frames.json"):
         t = time.time()
@@ -73,7 +75,15 @@ def main() -> None:
         meta = pipeline.prepare(ws, str(video))
         print(f"  {meta['duration']:.0f}s video, {meta['frame_count']} frames ({time.time() - t:.0f}s)")
 
-    if need("transcribe", "transcript_raw.json"):
+    if config.TRANSCRIBER == "gemini":
+        if need("transcribe", "transcript.json"):
+            t = time.time()
+            print("[transcribe] Gemini ...")
+            if ws.exists("transcript_raw.json"):
+                ws.path("transcript_raw.json").unlink()
+            meta = pipeline.transcribe_gemini(ws, args.language)
+            print(f"  {meta['segments']} segments ({time.time() - t:.0f}s)")
+    elif need("transcribe", "transcript_raw.json"):
         if not args.bucket:
             raise SystemExit("--bucket is required to run Amazon Transcribe")
         print("[transcribe] ...")
@@ -81,7 +91,7 @@ def main() -> None:
 
     if need("structure", "structure.json"):
         t = time.time()
-        print("[structure] asking Bedrock for steps and cues ...")
+        print("[structure] asking the model for steps and cues ...")
         recipe = pipeline.structure(ws)
         print(f"  {recipe.get('dish_name')}: {len(recipe['steps'])} steps, {len(recipe['cues'])} cues "
               f"({time.time() - t:.0f}s)")

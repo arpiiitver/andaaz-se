@@ -27,6 +27,10 @@ def bedrock():
 
 def converse_json(*, system: str, user: str, tool_name: str, tool_description: str, schema: dict,
                   max_tokens: int = 8000) -> dict:
+    if config.LLM_PROVIDER == "gemini":
+        from . import gemini
+
+        return gemini.generate_json(system=system, user=user, schema=schema, max_tokens=max_tokens)
     tool_spec = {"toolSpec": {"name": tool_name, "description": tool_description, "inputSchema": {"json": schema}}}
     # Forcing this specific tool is ideal; some models only accept "any", which is equivalent with one tool.
     for choice in ({"tool": {"name": tool_name}}, {"any": {}}):

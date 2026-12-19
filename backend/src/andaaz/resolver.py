@@ -8,7 +8,6 @@ raise an "Ask Dadi" question instead of guessing.
 from __future__ import annotations
 
 from strands import Agent, tool
-from strands.models import BedrockModel
 
 from . import config
 from .frames import FrameStore
@@ -34,6 +33,20 @@ How to work:
 
 Rules: never invent precision the evidence does not support ("about 2 tbsp" not "27 ml"). Use at most {looks}
 looking actions, then call submit_answer exactly once."""
+
+
+def _model():
+    if config.LLM_PROVIDER == "gemini":
+        from strands.models.gemini import GeminiModel
+
+        from .gemini import api_key
+
+        return GeminiModel(client_args={"api_key": api_key()}, model_id=config.GEMINI_MODEL_ID,
+                           params={"temperature": 0, "max_output_tokens": 8000})
+    from strands.models import BedrockModel
+
+    return BedrockModel(model_id=config.BEDROCK_MODEL_ID, region_name=config.BEDROCK_REGION,
+                        temperature=0, max_tokens=4000)
 
 
 def resolve_cue(
@@ -145,8 +158,7 @@ def resolve_cue(
     ]))
 
     agent = Agent(
-        model=BedrockModel(model_id=config.BEDROCK_MODEL_ID, region_name=config.BEDROCK_REGION,
-                           temperature=0, max_tokens=4000),
+        model=_model(),
         system_prompt=SYSTEM.format(looks=config.MAX_LOOKS_PER_CUE),
         tools=[look_at_video, get_exact_frame, read_transcript, submit_answer],
         callback_handler=None,

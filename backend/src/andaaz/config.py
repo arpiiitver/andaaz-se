@@ -21,3 +21,11 @@ MAX_IMAGES_PER_CUE = int(os.environ.get("MAX_IMAGES_PER_CUE", "18"))
 STRUCTURE_MAX_TOKENS = int(os.environ.get("STRUCTURE_MAX_TOKENS", "10000"))
 
 DEFAULT_LANGUAGE = os.environ.get("DEFAULT_LANGUAGE", "hi-IN")
+
+# Which services do the AI work. Bedrock + Amazon Transcribe is the intended setup; "gemini" is a fallback
+# for accounts where those services are not yet activated.
+LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "bedrock")  # bedrock | gemini
+TRANSCRIBER = os.environ.get("TRANSCRIBER", "aws")  # aws | gemini
+GEMINI_MODEL_ID = os.environ.get("GEMINI_MODEL_ID", "gemini-2.5-flash")
+# The Gemini API key lives in SSM Parameter Store (SecureString), never in code; GEMINI_API_KEY overrides it locally.
+GEMINI_KEY_PARAM = os.environ.get("GEMINI_KEY_PARAM", "/andaaz-se/gemini-api-key")

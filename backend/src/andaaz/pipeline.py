@@ -1,8 +1,9 @@
 """The pipeline stages, independent of where they run (Lambda + S3, or locally + a folder).
 
 prepare   video -> audio.flac, frames/*.jpg (1 per second), frames.json
-(transcribe: Amazon Transcribe writes transcript_raw.json; done by Step Functions or scripts/run_local.py)
-structure transcript_raw.json -> transcript.json, structure.json
+transcribe Amazon Transcribe writes transcript_raw.json (Step Functions or scripts/run_local.py),
+           or, with TRANSCRIBER=gemini, transcribe_gemini writes transcript.json directly
+structure transcript_raw.json or transcript.json -> transcript.json, structure.json
 resolve   one cue -> cues/<id>.json (evidence points at frames/*.jpg)
 assemble  everything -> recipe.json
 
@@ -53,9 +54,20 @@ def _upload_many(ws: Workspace, items: list[tuple[str, Path]]) -> None:
         list(pool.map(lambda kv: ws.put_bytes(kv[0], kv[1].read_bytes(), "image/jpeg"), items))
 
 
-def structure(ws: Workspace) -> dict:
-    parsed = parse_transcribe(get_json(ws, "transcript_raw.json"))
+def transcribe_gemini(ws: Workspace, language: str) -> dict:
+    from . import gemini
+
+    parsed = gemini.transcribe(ws.get_bytes("audio.flac"), "audio/flac", language)
     put_json(ws, "transcript.json", parsed)
+    return {"segments": len(parsed["segments"])}
+
+
+def structure(ws: Workspace) -> dict:
+    if ws.exists("transcript_raw.json"):
+        parsed = parse_transcribe(get_json(ws, "transcript_raw.json"))
+        put_json(ws, "transcript.json", parsed)
+    else:
+        parsed = get_json(ws, "transcript.json")
     if not parsed["segments"]:
         raise ValueError("No speech was recognised in this video")
     from .structurer import structure_recipe

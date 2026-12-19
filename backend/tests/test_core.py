@@ -69,3 +69,38 @@ def test_prepare_extracts_audio_and_frames(tmp_path, synthetic_video):
 def test_frame_at_returns_jpeg(synthetic_video):
     data = media.frame_at(str(synthetic_video), 3.3, 320)
     assert data[:2] == b"\xff\xd8"
+
+
+def test_gemini_transcribe_cleans_segments(monkeypatch):
+    from andaaz import gemini
+
+    class Files:
+        def upload(self, file, config):
+            return type("F", (), {"name": "files/x", "state": "ACTIVE"})()
+
+        def delete(self, name):
+            pass
+
+    monkeypatch.setattr(gemini, "_client", type("C", (), {"files": Files()})())
+    monkeypatch.setattr(gemini, "_generate", lambda *a, **k: {"segments": [
+        {"start": 12.0, "end": 15.5, "text": " ghee daal do thoda sa "},
+        {"start": -1, "end": 3, "text": "namaste"},
+        {"start": 20, "end": 18, "text": "  "},
+        {"start": 30, "end": 29, "text": "bas"},
+    ]})
+    out = gemini.transcribe(b"audio", "audio/flac", "hi-IN")
+    assert [s["text"] for s in out["segments"]] == ["namaste", "ghee daal do thoda sa", "bas"]
+    assert out["segments"][0]["start"] == 0.0
+    assert out["segments"][2]["end"] == 30
+
+
+def test_structure_reads_ready_transcript(tmp_path, monkeypatch):
+    from andaaz import pipeline, structurer
+    from andaaz.workspace import LocalWorkspace, get_json, put_json
+
+    ws = LocalWorkspace(tmp_path)
+    put_json(ws, "transcript.json", {"text": "x", "segments": [{"start": 0, "end": 2, "text": "x"}]})
+    put_json(ws, "frames.json", {"duration": 10, "interval": 1, "frames": []})
+    monkeypatch.setattr(structurer, "structure_recipe", lambda segs, dur: {"steps": [], "cues": [], "n": len(segs)})
+    assert pipeline.structure(ws)["n"] == 1
+    assert get_json(ws, "structure.json")["n"] == 1

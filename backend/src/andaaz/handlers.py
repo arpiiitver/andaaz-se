@@ -57,7 +57,14 @@ def prepare_handler(event, _ctx):
         "transcribeJobName": f"andaaz-{job_id}",
         "audioUri": f"s3://{config.MEDIA_BUCKET}/work/{job_id}/audio.flac",
         "transcriptKey": f"work/{job_id}/transcript_raw.json",
+        "transcriber": config.TRANSCRIBER,
     }
+
+
+def transcribe_handler(event, _ctx):
+    """Fallback transcription with Gemini (TRANSCRIBER=gemini); Amazon Transcribe runs from the state machine."""
+    pipeline.transcribe_gemini(job_workspace(event["jobId"]), event["language"])
+    return event
 
 
 def structure_handler(event, _ctx):

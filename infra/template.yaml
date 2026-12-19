@@ -13,6 +13,23 @@ Parameters:
     Type: String
     Default: ""
     Description: Region to call Bedrock in. Empty means the stack's region.
+  LlmProvider:
+    Type: String
+    Default: bedrock
+    AllowedValues: [bedrock, gemini]
+    Description: Model provider. "gemini" is a fallback while Bedrock is not activated on the account.
+  Transcriber:
+    Type: String
+    Default: aws
+    AllowedValues: [aws, gemini]
+    Description: Speech-to-text. "aws" is Amazon Transcribe; "gemini" is the fallback.
+  GeminiModelId:
+    Type: String
+    Default: gemini-2.5-flash
+  GeminiKeyParam:
+    Type: String
+    Default: /andaaz-se/gemini-api-key
+    Description: SSM SecureString parameter holding the Gemini API key (only read when a provider is gemini).
 
 Conditions:
   UseStackRegionForBedrock: !Equals [!Ref BedrockRegion, ""]
@@ -30,6 +47,10 @@ Globals:
         JOBS_TABLE: !Ref JobsTable
         BEDROCK_MODEL_ID: !Ref BedrockModelId
         BEDROCK_REGION: !If [UseStackRegionForBedrock, !Ref AWS::Region, !Ref BedrockRegion]
+        LLM_PROVIDER: !Ref LlmProvider
+        TRANSCRIBER: !Ref Transcriber
+        GEMINI_MODEL_ID: !Ref GeminiModelId
+        GEMINI_KEY_PARAM: !Ref GeminiKeyParam
 
 Resources:
   # ------------------------------------------------------------------ storage
@@ -147,6 +168,7 @@ Resources:
       Handler: andaaz.handlers.structure_handler
       MemorySize: 512
       Timeout: 600
+      Layers: [!Ref AgentsLayer]
       Policies:
         - S3CrudPolicy: { BucketName: !Ref MediaBucket }
         - DynamoDBCrudPolicy: { TableName: !Ref JobsTable }
@@ -154,6 +176,23 @@ Resources:
             - Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
               Resource: "*"
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GeminiKeyParam}"
+
+  TranscribeFallbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Handler: andaaz.handlers.transcribe_handler
+      MemorySize: 512
+      Timeout: 900
+      Layers: [!Ref AgentsLayer]
+      Policies:
+        - S3ReadPolicy: { BucketName: !Ref MediaBucket }
+        - Statement:
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GeminiKeyParam}"
 
   ResolveCueFunction:
     Type: AWS::Serverless::Function
@@ -169,6 +208,9 @@ Resources:
             - Effect: Allow
               Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
               Resource: "*"
+            - Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${GeminiKeyParam}"
 
   AssembleFunction:
     Type: AWS::Serverless::Function
@@ -197,6 +239,7 @@ Resources:
         StartFunctionArn: !GetAtt StartFunction.Arn
         PrepareFunctionArn: !GetAtt PrepareFunction.Arn
         StructureFunctionArn: !GetAtt StructureFunction.Arn
+        TranscribeFallbackFunctionArn: !GetAtt TranscribeFallbackFunction.Arn
         ResolveCueFunctionArn: !GetAtt ResolveCueFunction.Arn
         AssembleFunctionArn: !GetAtt AssembleFunction.Arn
         MarkFailedFunctionArn: !GetAtt MarkFailedFunction.Arn
@@ -205,6 +248,7 @@ Resources:
         - LambdaInvokePolicy: { FunctionName: !Ref StartFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref PrepareFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref StructureFunction }
+        - LambdaInvokePolicy: { FunctionName: !Ref TranscribeFallbackFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref ResolveCueFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref AssembleFunction }
         - LambdaInvokePolicy: { FunctionName: !Ref MarkFailedFunction }
