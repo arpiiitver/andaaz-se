@@ -35,13 +35,29 @@ Rules: never invent precision the evidence does not support ("about 2 tbsp" not 
 looking actions, then call submit_answer exactly once."""
 
 
-def _model():
+def _retry_strategy():
+    """Default Strands retries, except a used-up daily quota fails fast so we can move to the next model."""
+    from strands import ModelRetryStrategy
+
+    from . import gemini
+
+    class SkipDailyQuota(ModelRetryStrategy):
+        def is_retryable(self, exception: Exception) -> bool:
+            chain = [exception, exception.__cause__, exception.__context__]
+            if any(e is not None and gemini.is_daily_quota(e) for e in chain):
+                return False
+            return super().is_retryable(exception)
+
+    return SkipDailyQuota(max_attempts=5, initial_delay=10, max_delay=60)
+
+
+def _model(gemini_model: str | None = None):
     if config.LLM_PROVIDER == "gemini":
         from strands.models.gemini import GeminiModel
 
         from .gemini import api_key
 
-        return GeminiModel(client_args={"api_key": api_key()}, model_id=config.GEMINI_MODEL_ID,
+        return GeminiModel(client_args={"api_key": api_key()}, model_id=gemini_model or config.GEMINI_MODEL_ID,
                            params={"temperature": 0, "max_output_tokens": 8000})
     from strands.models import BedrockModel
 
@@ -49,11 +65,28 @@ def _model():
                         temperature=0, max_tokens=4000)
 
 
-def resolve_cue(
+def resolve_cue(cue: dict, recipe: dict, segments: list[dict], frames: FrameStore) -> dict:
+    if config.LLM_PROVIDER != "gemini":
+        return _resolve_once(cue, recipe, segments, frames, None)
+    from . import gemini
+
+    while True:
+        model = gemini.models()[0]
+        try:
+            return _resolve_once(cue, recipe, segments, frames, model)
+        except Exception as exc:
+            if gemini.is_quota_error(exc) and gemini.is_daily_quota(exc):
+                gemini.mark_exhausted(model)
+                continue
+            raise
+
+
+def _resolve_once(
     cue: dict,
     recipe: dict,
     segments: list[dict],
     frames: FrameStore,
+    gemini_model: str | None,
 ) -> dict:
     """Returns {"answer", "detail", "confidence", "evidence_t", "reasoning", "ask_dadi_question"}."""
     looks = {"n": 0, "images": 0}
@@ -158,7 +191,8 @@ def resolve_cue(
     ]))
 
     agent = Agent(
-        model=_model(),
+        model=_model(gemini_model),
+        **({"retry_strategy": _retry_strategy()} if gemini_model else {}),
         system_prompt=SYSTEM.format(looks=config.MAX_LOOKS_PER_CUE),
         tools=[look_at_video, get_exact_frame, read_transcript, submit_answer],
         callback_handler=None,

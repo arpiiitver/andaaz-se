@@ -40,7 +40,45 @@ def client():
     return _client
 
 
+_exhausted: set[str] = set()
+
+
+def is_quota_error(exc: BaseException) -> bool:
+    msg = str(exc)
+    return "RESOURCE_EXHAUSTED" in msg or "exceeded your current quota" in msg or "429" in msg
+
+
+def is_daily_quota(exc: BaseException) -> bool:
+    msg = str(exc)
+    return "PerDay" in msg or "per day" in msg
+
+
+def models() -> list[str]:
+    """Models to try, in order, skipping any whose daily quota ran out in this process."""
+    left = [m for m in config.GEMINI_MODELS if m not in _exhausted]
+    if not left:
+        raise RuntimeError("Every Gemini model has used up its free daily quota; try again tomorrow")
+    return left
+
+
+def mark_exhausted(model: str) -> None:
+    log.warning("Gemini model %s has used up its daily quota; moving to the next model", model)
+    _exhausted.add(model)
+
+
 def _generate(contents, *, system: str, schema: dict, max_tokens: int) -> dict:
+    while True:
+        model = models()[0]
+        try:
+            return _generate_with(model, contents, system=system, schema=schema, max_tokens=max_tokens)
+        except Exception as exc:
+            if is_quota_error(exc) and is_daily_quota(exc):
+                mark_exhausted(model)
+                continue
+            raise
+
+
+def _generate_with(model: str, contents, *, system: str, schema: dict, max_tokens: int) -> dict:
     from google.genai import types
 
     cfg = types.GenerateContentConfig(
@@ -52,10 +90,12 @@ def _generate(contents, *, system: str, schema: dict, max_tokens: int) -> dict:
     )
     for attempt in range(5):
         try:
-            resp = client().models.generate_content(model=config.GEMINI_MODEL_ID, contents=contents, config=cfg)
+            resp = client().models.generate_content(model=model, contents=contents, config=cfg)
             return json.loads(resp.text)
-        except Exception as exc:  # rate limits / transient 5xx on the free tier
+        except Exception as exc:  # per-minute rate limits / transient 5xx on the free tier
             msg = str(exc)
+            if is_daily_quota(exc):
+                raise
             if attempt < 4 and any(s in msg for s in ("429", "500", "503", "UNAVAILABLE", "RESOURCE_EXHAUSTED")):
                 wait = 10 * (attempt + 1)
                 log.warning("Gemini busy (%s); retrying in %ss", msg[:120], wait)

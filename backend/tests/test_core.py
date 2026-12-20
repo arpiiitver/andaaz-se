@@ -104,3 +104,22 @@ def test_structure_reads_ready_transcript(tmp_path, monkeypatch):
     monkeypatch.setattr(structurer, "structure_recipe", lambda segs, dur: {"steps": [], "cues": [], "n": len(segs)})
     assert pipeline.structure(ws)["n"] == 1
     assert get_json(ws, "structure.json")["n"] == 1
+
+
+def test_gemini_moves_to_next_model_when_daily_quota_is_used(monkeypatch):
+    from andaaz import config, gemini
+
+    monkeypatch.setattr(config, "GEMINI_MODELS", ["a", "b"])
+    monkeypatch.setattr(gemini, "_exhausted", set())
+    calls = []
+
+    def fake(model, contents, **kw):
+        calls.append(model)
+        if model == "a":
+            raise RuntimeError("429 RESOURCE_EXHAUSTED quotaId GenerateRequestsPerDayPerProjectPerModel-FreeTier")
+        return {"ok": model}
+
+    monkeypatch.setattr(gemini, "_generate_with", fake)
+    assert gemini.generate_json(system="s", user="u", schema={}) == {"ok": "b"}
+    assert gemini.generate_json(system="s", user="u", schema={}) == {"ok": "b"}
+    assert calls == ["a", "b", "b"]

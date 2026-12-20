@@ -25,7 +25,7 @@ Parameters:
     Description: Speech-to-text. "aws" is Amazon Transcribe; "gemini" is the fallback.
   GeminiModelId:
     Type: String
-    Default: gemini-2.5-flash
+    Default: gemini-3.8-flash
   GeminiKeyParam:
     Type: String
     Default: /andaaz-se/gemini-api-key
@@ -51,6 +51,9 @@ Globals:
         TRANSCRIBER: !Ref Transcriber
         GEMINI_MODEL_ID: !Ref GeminiModelId
         GEMINI_KEY_PARAM: !Ref GeminiKeyParam
+        # Fewer, cheaper model calls per video (keeps the Gemini free tier usable).
+        MAX_CUES: "8"
+        MAX_LOOKS_PER_CUE: "3"
 
 Resources:
   # ------------------------------------------------------------------ storage
@@ -199,7 +202,7 @@ Resources:
     Properties:
       Handler: andaaz.handlers.resolve_handler
       MemorySize: 1024
-      Timeout: 600
+      Timeout: 900
       Layers: [!Ref AgentsLayer]
       Policies:
         - S3CrudPolicy: { BucketName: !Ref MediaBucket }
